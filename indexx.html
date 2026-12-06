@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serverless Real-Time Translator</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 700px; margin: 30px auto; padding: 0 15px; }
+  h2 { text-align: center; }
+  .row { display: flex; gap: 10px; margin-bottom: 12px; }
+  select, button { padding: 10px; font-size: 15px; flex: 1; }
+  button { cursor: pointer; }
+  textarea { width: 100%; height: 90px; padding: 10px; font-size: 15px; box-sizing: border-box; }
+  .box { background: #f3f3f3; border-radius: 6px; padding: 10px; min-height: 90px; margin-bottom: 12px; white-space: pre-wrap; }
+  #status { text-align: center; color: #666; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<h2>Serverless Real-Time Translator</h2>
+
+<div class="row">
+  <select id="source">
+    <option value="en-US">English</option>
+    <option value="hi-IN">Hindi</option>
+    <option value="kn-IN">Kannada</option>
+    <option value="ta-IN">Tamil</option>
+    <option value="te-IN">Telugu</option>
+  </select>
+  <select id="target">
+    <option value="hi">Hindi</option>
+    <option value="kn">Kannada</option>
+    <option value="ta">Tamil</option>
+    <option value="te">Telugu</option>
+    <option value="en">English</option>
+    <option value="fr">French</option>
+  </select>
+</div>
+
+<div class="row">
+  <button id="start">🎤 Start</button>
+  <button id="stop">⏹ Stop</button>
+</div>
+<div id="status">Idle</div>
+
+<b>Original</b>
+<div class="box" id="original"></div>
+<b>Translated</b>
+<div class="box" id="translated"></div>
+
+<b>Or type text:</b>
+<textarea id="typed" placeholder="Type here..."></textarea>
+<div class="row" style="margin-top:10px">
+  <button id="translateBtn">Translate</button>
+</div>
+
+<script>
+const API = "https://c41l2821ff.execute-api.ap-south-1.amazonaws.com/translate";
+
+const $ = (id) => document.getElementById(id);
+const speechLang = { hi: "hi-IN", kn: "kn-IN", ta: "ta-IN", te: "te-IN", en: "en-US", fr: "fr-FR" };
+
+async function translateText(text) {
+  const source = $("source").value.split("-")[0];
+  const target = $("target").value;
+  const res = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, source, target }),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data.translated;
+}
+
+async function handle(text, speak) {
+  $("original").textContent += text + "\n";
+  try {
+    const out = await translateText(text);
+    $("translated").textContent += out + "\n";
+    if (speak) {
+      const u = new SpeechSynthesisUtterance(out);
+      u.lang = speechLang[$("target").value] || "en-US";
+      speechSynthesis.speak(u);
+    }
+  } catch (e) {
+    $("translated").textContent += "Error: " + e.message + "\n";
+  }
+}
+
+// Speech recognition (Chrome / Edge)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec;
+
+if (!SR) {
+  $("status").textContent = "Speech recognition not supported. Use Chrome. Typing still works.";
+} else {
+  rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = false;
+
+  rec.onresult = (e) => {
+    const text = e.results[e.results.length - 1][0].transcript.trim();
+    if (text) handle(text, true);
+  };
+  rec.onend = () => { $("status").textContent = "Stopped"; };
+  rec.onerror = (e) => { $("status").textContent = "Error: " + e.error; };
+}
+
+$("start").onclick = () => {
+  if (!rec) return;
+  rec.lang = $("source").value;
+  rec.start();
+  $("status").textContent = "Listening...";
+};
+$("stop").onclick = () => rec && rec.stop();
+
+$("translateBtn").onclick = () => {
+  const t = $("typed").value.trim();
+  if (t) handle(t, true);
+};
+</script>
+</body>
+</html>
